@@ -1,28 +1,77 @@
 # Gather · Event Ticket Booking System
 
-Gather is a responsive event booking app for the Incubyte TDD assessment. Attendees can find events, reserve tickets and cancel some or all of a booking. Organizers manage events and available seats.
+Gather is a MERN web application for discovering events and booking tickets. Attendees can cancel part of a group booking without losing the remaining tickets. Organizers can manage events and keep seat counts accurate even when several people book at once.
 
-[Live app](https://gatherxyz.vercel.app/) · [Demo attendee](https://gatherxyz.vercel.app/login?demo=user) · [Demo organizer](https://gatherxyz.vercel.app/login?demo=admin)
+[Live app](https://gatherxyz.vercel.app/) · [Attendee demo](https://gatherxyz.vercel.app/login?demo=user) · [Organizer demo](https://gatherxyz.vercel.app/login?demo=admin)
 
-## Technology Stack
+## Features and functionality
 
-- **Frontend** — React, TypeScript, Vite and Tailwind CSS
-- **Backend** — Node.js, TypeScript and Express
-- **Database** — MongoDB Atlas with Mongoose
-- **Testing** — Vitest, Supertest, React Testing Library and jsdom
+- **Discover events** — Browse 12 categories without an account. Register or sign in to search by name and filter by venue, category, date or price.
+- **Manage tickets** — Reserve seats, view upcoming and past bookings, and cancel some or all of your tickets before the event starts.
+- **Organize events** — Create, edit or delete listings. Choose a venue, schedule, time zone and ticket price, and adjust seat availability.
 
-## Local Setup
+## Technologies used
 
-Use Node.js 24 and npm. Run the commands from the repository root.
+| Area | Technologies |
+| --- | --- |
+| Frontend | React, TypeScript, React Router, Vite, Tailwind CSS |
+| Backend | Node.js, Express.js, TypeScript |
+| Database | MongoDB, Mongoose |
+| Testing | Vitest, Supertest, React Testing Library, jsdom |
+| Deployment and CI | Vercel, Render, MongoDB Atlas, GitHub Actions |
 
-1. Install both workspaces with `npm ci`.
-2. Copy [backend/.env.example](backend/.env.example) to `backend/.env`. Set `MONGODB_URI` to your Atlas connection string, including the database name. Allow your IP in Atlas and use a database account with read/write access.
-3. Start the API and frontend in separate terminals.
+## Application architecture
 
-| Application | Command | Default address |
+```mermaid
+flowchart TD
+    Users["Visitors, attendees and organizers"] --> UI["React app on Vercel"]
+    UI -->|"/api/*"| API
+
+    subgraph Server["Node.js backend on Render"]
+        API["Express REST API"]
+        API --> Auth["Authentication and sessions"]
+        API --> Events["Events and bookings"]
+        API --> Locations["Venue search"]
+        Auth --> Models["Mongoose"]
+        Events --> Models
+    end
+
+    Models --> DB[("MongoDB Atlas")]
+    Locations -->|Primary| Photon["Photon"]
+    Locations -.->|City fallback| Meteo["Open-Meteo"]
+```
+
+In local development, [Vite](frontend/vite.config.ts) proxies `/api` to [Express](backend/src/app.ts) on port 3000. Each [reservation](backend/src/events.ts) checks availability, records the booking and deducts seats in one atomic MongoDB update.
+
+## Setup and installation
+
+Install Node.js 24 and npm. Use a local MongoDB server or MongoDB Atlas.
+
+```sh
+git clone https://github.com/faizjamadar18/gather.git
+cd gather
+npm ci
+```
+
+Copy [backend/.env.example](backend/.env.example) to `backend/.env`. Use the settings below for local MongoDB, or replace `MONGODB_URI` with your Atlas connection string including the database name.
+
+```dotenv
+MONGODB_URI=mongodb://127.0.0.1:27017/event_ticket_booking
+PORT=3000
+```
+
+**Optional demo data** — Set `SEED_ADMIN_PASSWORD` in `backend/.env.seed` and run `npm run seed -w backend` to add sample events and create the organizer account `organizer@example.test`.
+
+## Run the application
+
+From the repository root, start each service in a separate terminal.
+
+| Service | Command | Address |
 | --- | --- | --- |
-| Express API | `npm run dev -w backend` | `http://localhost:3000` |
-| React app | `npm run dev -w frontend` | [http://localhost:5173](http://localhost:5173) |
+| API | `npm run dev -w backend` | `http://localhost:3000` |
+| Web app | `npm run dev -w frontend` | [http://localhost:5173](http://localhost:5173) |
+
+Open [Gather](http://localhost:5173) and register as an attendee. To manage events, sign in with the seeded organizer account and the password you chose.
 
 ## Screenshots
 
@@ -50,41 +99,40 @@ Use Node.js 24 and npm. Run the commands from the repository root.
 | --- | --- | --- |
 | [![Manage events](docs/screenshots/manage.jpg)](docs/screenshots/manage.jpg) | [![Create an event](docs/screenshots/create.jpg)](docs/screenshots/create.jpg) | [![Edit details and seats](docs/screenshots/edit.jpg)](docs/screenshots/edit.jpg) |
 
-## Testing
+## AI development experience
 
-All **200 tests passed** across both workspaces. The suites use Vitest, Supertest and React Testing Library to verify API behavior, booking rules and frontend interactions.
+I connected **OpenAI Codex** to the [CodeZero (Code0) extension for VS Code](https://marketplace.visualstudio.com/items?itemName=frigga.code0). I used this setup throughout the test-driven development cycle, reviewing every change before moving to the next stage.
 
-[Test report](docs/test-report.md) · [CI workflow](.github/workflows/ci.yml)
+1. **Plan** — I outlined the feature in Code0 and worked with Codex to turn my initial ideas into a structured implementation plan.
+2. **Red** — I reviewed and approved the proposed test cases before Codex wrote the tests. I verified that the tests failed for the expected reasons and committed them separately.
+3. **Green** — Once I approved the failing tests, I asked Codex to implement the feature. I reviewed the changes and verified that the full test suite passed.
+4. **Refactor** — I asked Codex to suggest improvements. I reviewed each proposal and reran the tests after any changes. If no refactor was needed, I moved on to the next feature.
 
-## My AI Usage
+### How I used Code0 on Gather
 
-I used **OpenAI Codex** throughout the development of Gather, from project setup and frontend implementation to backend development, automated testing, debugging, refactoring and documentation.
+| Task | How Code0 helped | What I independently verified |
+| --- | --- | --- |
+| Prevent overbooking | Proposed a test for two attendees requesting two seats each when only three remained. | I checked the [API responses and MongoDB records](backend/test/bookings.test.ts). One request succeeded, the other returned `409`, and one seat remained. |
+| Support partial cancellations | Split the work into a quantity selector, a booking update and seat restoration. | I checked the [ticket count](frontend/src/MyBookings.test.tsx) and [seat availability](backend/test/bookings.test.ts). Cancelling one of four tickets kept three confirmed and released one seat. |
+| Simplify cancellation logic | Suggested moving database updates and retries out of the HTTP handler. | I reran the [cancellation tests](backend/test/bookings.test.ts) and confirmed that overlapping requests could not restore the same seats twice. |
 
-### Development workflow
+The partial cancellation commits show the [Red tests](https://github.com/faizjamadar18/gather/commit/8ed31ce23cf1eceba8340969773f4369c91bc1bc), [Green implementation](https://github.com/faizjamadar18/gather/commit/be4dd3f32bf0d087a856996d05f4dec9de94e0d5) and [Refactor](https://github.com/faizjamadar18/gather/commit/8fc8e09aee9fb76411250de0d3c66757db8b1646).
 
-Incubyte’s [A Practical Approach to Test-Driven Development](https://blog.incubyte.co/blog/a-practical-approach-to-test-driven-development-beyond-red-green-refactor/) introduced me to the idea of integrating changes after Green and again after Refactor. I added a review before each commit and push. I also committed the failing tests separately so the assessment’s Red-Green-Refactor progression would be visible in Git history.
+## Testing and debugging
 
-**Red → Review → Integrate → Green → Review → Integrate → Refactor → Review → Integrate**
+**All 201 tests passed** (110 backend and 91 frontend). The suites cover authentication, event management, search, reservations and cancellations.
 
-- **Red** — I reviewed the failing tests to confirm they captured the intended behavior.
-- **Green** — I asked Codex to implement the agreed behavior and run the full test suite.
-- **Refactor** — I configured Codex through project-level instructions to automatically evaluate the implementation after Green integration and suggest only worthwhile improvements.
-- **Review and Integrate** — After each phase, I reviewed the code changes, verified the expected behavior where applicable, and approved the changes for commit and push.
+Start MongoDB at `127.0.0.1:27017` before testing. Each persistence suite uses its own temporary database, even when the app uses Atlas.
 
-The detailed development workflow is documented in [AGENTS.md](AGENTS.md), while [docs/assessment.md](docs/assessment.md) outlines the assessment requirements. Together, they provide consistent project context across sessions and coding agents.
+```sh
+npm run typecheck
+npm test
+npm run build
+```
 
-### Visual design and refinement
+**Venue search fix** — Cross-origin requests from the event editor could fail. I routed searches through Express and verified that the [API falls back to city results](backend/test/events.test.ts) when the venue provider is unavailable.
 
-I worked with Codex through multiple rounds of visual feedback, refining typography, spacing, alignment, animations and responsive layouts. For example, I reviewed how the Gather wordmark aligned with navigation controls across different screen sizes and requested incremental adjustments until the interface felt consistent.
+## Known limitations
 
-### How AI influenced my workflow
-
-AI helped me identify problems that I hadn't considered, even when a feature appeared to be working correctly.
-
-For example, I noticed that clicking on an event displayed its MongoDB ID in the URL. I asked Codex to replace it with a human-readable slug. Codex wrote tests to handle events with the same name and ensure that existing links continued to work. I reviewed and approved the tests before moving ahead with the implementation.
-
-Once the feature was working, I thought it was complete. However, as part of the workflow I had configured, Codex automatically reviewed the implementation and pointed out that an event could end up sharing the same URL as a future page or category. I approved its suggestion to maintain a shared list of reserved URLs across the frontend and backend to prevent such conflicts.
-
-This experience changed how I approached development. I started looking beyond whether a feature worked and paid more attention to how it might behave as the application evolved. AI helped me catch these gaps early and make more informed engineering decisions.
-
-The [AI Conversation History](prompts/README.md) captures my interactions with Codex, while the [Implementation Plan](docs/plan.md) tracks the project's development milestones and progress.
+- Gather records reservations without processing payments or refunds.
+- Deleting an event also removes its bookings from attendees' histories.
